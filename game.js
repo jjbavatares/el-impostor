@@ -8,14 +8,15 @@ const WORD_BY_ID=new Map(WORDS.map(x=>[x[0],x]));
 const norm=s=>String(s).normalize('NFD').replace(/\p{M}/gu,'').trim().toLocaleLowerCase();
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const unique=arr=>[...new Set(arr)];
-const defaults=()=>({version:1,players:['Jugador 1','Jugador 2','Jugador 3','Jugador 4'],impostors:1,langs:['es'],categories:CATS.slice(),difficulty:'all',audience:'family',scoring:true,used:[],usedTerms:[],scores:Object.create(null),rounds:0});
+const defaults=()=>({version:2,players:['','','',''],impostors:1,langs:['es'],categories:CATS.slice(),difficulty:'all',audience:'family',scoring:true,used:[],usedTerms:[],scores:Object.create(null),rounds:0});
 let storageOK=true,round=null,stage='setup',voteSelection=[],note='',noteKind='',filtersOpen=false;
+function realPlayers(c){return c.players.map(x=>x.trim()).filter(Boolean)}
 function maxImp(n){return Math.max(1,Math.floor((n-1)/2))}
 function validate(raw){
- if(!raw||raw.version!==1||!Array.isArray(raw.players)||raw.players.length<3||raw.players.length>20)throw Error('Archivo de partida no válido.');
- const d=defaults();d.players=raw.players.map(x=>{if(typeof x!=='string'||!x.trim()||x.length>40)throw Error('Nombres no válidos.');return x.trim()});
- if(new Set(d.players.map(norm)).size!==d.players.length)throw Error('Hay nombres repetidos.');
- d.impostors=Math.min(maxImp(d.players.length),Math.max(1,Math.floor(Number(raw.impostors)||1)));
+ if(!raw||![1,2].includes(raw.version)||!Array.isArray(raw.players)||raw.players.length<3||raw.players.length>20)throw Error('Archivo de partida no válido.');
+ const d=defaults();d.players=raw.players.map(x=>{if(typeof x!=='string'||x.length>40)throw Error('Nombres no válidos.');const n=x.trim();return raw.version===1&&/^Jugador\s+\d+$/i.test(n)?'':n});
+ if(new Set(realPlayers(d).map(norm)).size!==realPlayers(d).length)throw Error('Hay nombres repetidos.');
+ d.impostors=Math.min(maxImp(realPlayers(d).length),Math.max(1,Math.floor(Number(raw.impostors)||1)));
  d.langs=unique(Array.isArray(raw.langs)?raw.langs.filter(x=>Object.hasOwn(LANG,x)):[]); if(!d.langs.length)d.langs=['es'];
  d.categories=unique(Array.isArray(raw.categories)?raw.categories.filter(x=>CATS.includes(x)):CATS.slice());
  d.difficulty=['all','1','2','3'].includes(raw.difficulty)?raw.difficulty:'all';
@@ -30,7 +31,7 @@ function validate(raw){
 }
 function load(){try{const raw=localStorage.getItem(KEY);return raw?validate(JSON.parse(raw)):defaults()}catch(e){storageOK=false;return defaults()}}
 let cfg=load();
-function persist(){if(cfg.players.some(x=>!x.trim())||new Set(cfg.players.map(norm)).size!==cfg.players.length)return false;try{localStorage.setItem(KEY,JSON.stringify(cfg));storageOK=true;return true}catch(e){storageOK=false;return false}}
+function persist(){const names=realPlayers(cfg);if(new Set(names.map(norm)).size!==names.length)return false;try{localStorage.setItem(KEY,JSON.stringify(cfg));storageOK=true;return true}catch(e){storageOK=false;return false}}
 function rand(n){if(n<1)throw Error('No hay elementos.');return Math.floor(Math.random()*n)}
 function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=rand(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
 function candidates(c,includeUsed=false){
@@ -39,9 +40,10 @@ function candidates(c,includeUsed=false){
 }
 function eligibleLanguage(w,c){return c.langs.filter(l=>!c.usedTerms.includes(norm(w[IDX[l]])))}
 function createRound(c){
+ const names=realPlayers(c);if(names.length<3||new Set(names.map(norm)).size!==names.length)return null;
  const pool=candidates(c); if(!pool.length)return null;
- const w=pool[rand(pool.length)],langs=eligibleLanguage(w,c),lang=langs[rand(langs.length)],order=shuffle(c.players.map((_,i)=>i));
- return {word:w,lang,impostors:shuffle(order).slice(0,c.impostors),reveal:order,clues:shuffle(order),voters:shuffle(order),index:0,votes:[],scoring:c.scoring,players:c.players.slice(),done:false};
+ const w=pool[rand(pool.length)],langs=eligibleLanguage(w,c),lang=langs[rand(langs.length)],order=shuffle(names.map((_,i)=>i));
+ return {word:w,lang,impostors:shuffle(order).slice(0,Math.min(maxImp(names.length),c.impostors)),reveal:order,clues:shuffle(order),voters:shuffle(order),index:0,votes:[],scoring:c.scoring,players:names.slice(),done:false};
 }
 function tally(r){
  const counts=r.players.map(()=>0);
@@ -61,14 +63,14 @@ const detective='<svg class="icon" viewBox="0 0 160 160" aria-hidden="true"><def
 function btn(label,action,cl='',attrs=''){return '<button type="button" class="'+cl+'" data-act="'+action+'" '+attrs+'>'+label+'</button>'}
 function setNote(t,kind='warning'){note=t;noteKind=kind;updateNote()}
 function updateNote(){const e=document.getElementById('message');if(e){e.textContent=note;e.className=note?'banner fixed-msg '+noteKind:'hidden'}}
-function playerHTML(){return cfg.players.map((n,i)=>'<div class="player"><span class="num">'+(i+1)+'</span><input type="text" aria-label="Nombre del jugador '+(i+1)+'" maxlength="40" data-name="'+i+'" value="'+escape(n)+'" autocomplete="off"><button type="button" class="subtle danger" aria-label="Quitar jugador '+(i+1)+'" data-act="remove" data-i="'+i+'" '+(cfg.players.length<=3?'disabled':'')+'>×</button></div>').join('')}
+function playerHTML(){return cfg.players.map((n,i)=>'<div class="player"><span class="num">'+(i+1)+'</span><input type="text" aria-label="Nombre del jugador '+(i+1)+'" maxlength="40" data-name="'+i+'" placeholder="Jugador '+(i+1)+'" value="'+escape(n)+'" autocomplete="off"><button type="button" class="subtle danger" aria-label="Quitar jugador '+(i+1)+'" data-act="remove" data-i="'+i+'" '+(cfg.players.length<=3?'disabled':'')+'>×</button></div>').join('')}
 function chip(name,label,arr,type){const active=arr.includes(name);return '<label class="chip '+(active?'active':'')+'"><input type="checkbox" data-type="'+type+'" value="'+escape(name)+'" '+(active?'checked':'')+'><span>'+escape(label)+'</span></label>'}
 function setup(){
  stage='setup';round=null;voteSelection=[];
  root.innerHTML='<header class="panel hero"><div><div class="eyebrow">Juego de misterio en familia</div><h1>EL<br>IMPOSTOR</h1><p>Una palabra secreta. Alguien no la conoce. ¿Quién está fingiendo?</p></div>'+detective+'</header>'+brand()+
  '<section class="panel"><h2>Modalidad</h2><div class="grid">'+btn('🕵️ Palabras<small>Jugar ahora</small>','modeWords','mode selected','aria-pressed="true"')+btn('💬 Preguntas<small>Próximamente</small>','modeQuestions','mode disabled','aria-disabled="true"')+'</div><p class="muted" style="margin-top:10px">Un solo móvil · De 3 a 20 jugadores · Sin conexión a servidores de juego.</p></section>'+
- '<section class="panel"><h2>¿Quién juega?</h2><div id="players" class="players">'+playerHTML()+'</div><div class="row" style="margin-top:12px">'+btn('+ Añadir jugador','add','secondary','id="addPlayer" '+(cfg.players.length>=20?'disabled':''))+'</div><p class="muted" style="margin-top:10px">Los nombres se guardan automáticamente en este navegador.</p>'+
- '<div class="field" style="margin-top:15px"><label for="imp">Número de impostores</label><select id="imp" data-setting="impostors">'+Array.from({length:maxImp(cfg.players.length)},(_,i)=>'<option value="'+(i+1)+'" '+(cfg.impostors===i+1?'selected':'')+'>'+(i+1)+'</option>').join('')+'</select><span class="muted small">Siempre habrá más jugadores normales que impostores.</span></div></section>'+
+ '<section class="panel"><h2>¿Quién juega?</h2><div id="players" class="players">'+playerHTML()+'</div><div class="row" style="margin-top:12px">'+btn('+ Añadir jugador','add','secondary','id="addPlayer" '+(cfg.players.length>=20?'disabled':''))+'</div><p class="muted" style="margin-top:10px">Solo cuentan los nombres que escribas. Los nombres se guardan automáticamente en este navegador.</p><p id="playerCount" class="banner" style="margin-top:10px" aria-live="polite"></p><p class="muted small">Mínimo 3 jugadores reales.</p>'+
+ '<div class="field" style="margin-top:15px"><label for="imp">Número de impostores</label><select id="imp" data-setting="impostors">'+Array.from({length:maxImp(realPlayers(cfg).length)},(_,i)=>'<option value="'+(i+1)+'" '+(cfg.impostors===i+1?'selected':'')+'>'+(i+1)+'</option>').join('')+'</select><span class="muted small">Siempre habrá más jugadores normales que impostores.</span></div></section>'+
  '<section class="panel"><h2>Configura tu partida</h2><div class="stack"><div class="field"><label>Idioma de la palabra</label><div class="chipgrid" style="margin-top:0">'+Object.keys(LANG).map(l=>chip(l,LANG[l],cfg.langs,'lang')).join('')+'</div><span class="muted small">Si eliges varios, cada ronda se sortea un idioma disponible.</span></div><div class="grid"><div class="field"><label for="difficulty">Dificultad</label><select id="difficulty" data-setting="difficulty">'+[['all','Mezclada'],['1','Fácil'],['2','Media'],['3','Difícil']].map(([v,l])=>'<option value="'+v+'" '+(cfg.difficulty===v?'selected':'')+'>'+l+'</option>').join('')+'</select></div><div class="field"><label for="audience">Público</label><select id="audience" data-setting="audience"><option value="family" '+(cfg.audience==='family'?'selected':'')+'>Familiar (filtro automático)</option><option value="adult" '+(cfg.audience==='adult'?'selected':'')+'>Adultos (ampliado)</option></select></div></div><details id="themes" '+(filtersOpen?'open':'')+'><summary>Temáticas <span id="catCount" class="pill">'+cfg.categories.length+'/'+CATS.length+'</span></summary><div class="row" style="margin-top:12px">'+btn('Todas','allCats','subtle')+btn('Ninguna','noCats','subtle')+'</div><div class="chipgrid">'+CATS.map(c=>chip(c,CAT_LABEL[c]||c,cfg.categories,'cat')).join('')+'</div></details><label class="control"><input type="checkbox" id="scoring" data-setting="scoring" '+(cfg.scoring?'checked':'')+'> Activar marcador acumulado</label><div class="stat"><span>Palabras disponibles<br><span class="muted small">Con los filtros y sin repetir</span></span><b id="available">—</b></div><div class="stat"><span>Conceptos distintos en el banco</span><b>'+WORDS.length.toLocaleString('es-ES')+'</b></div><p id="storageWarning" class="banner warning '+(storageOK?'hidden':'')+'">El navegador no permite guardar datos. Exporta una copia al terminar para conservar el historial.</p></div><div id="message" class="hidden"></div><div class="actions">'+btn('Empezar ronda','start','primary','id="start"')+'</div></section>'+
  '<section class="panel"><h2>Cómo se juega</h2><div class="stack"><p>1. Pasad el móvil. Cada persona descubre su papel en secreto y lo oculta antes de pasarlo.</p><p>2. Por turnos, dad una pista relacionada con la palabra sin decirla. El impostor deberá improvisar.</p><p>3. Debatid y votad en secreto. Si los más votados son exactamente los impostores, gana el grupo. Si hay empate en el corte, ganan los impostores.</p><p class="muted">Marcador: +1 por acertar todos los impostores al votar; +2 para cada impostor si gana su equipo.</p></div></section>'+
  '<section class="panel"><h2>Guardado local</h2><div class="stat"><span>Rondas comenzadas</span><b>'+cfg.used.length+'</b></div><div class="actions">'+btn('Ver marcador','scoreboard')+btn('Exportar copia de seguridad','export')+btn('Importar copia de seguridad','import')+btn('Reiniciar historial de palabras','resetHistory','ghost danger')+btn('Reiniciar puntuaciones','resetScores','ghost danger')+'</div><p class="muted small" style="margin-top:10px">El historial impide repetir palabras mostradas o conceptos ya jugados, incluso si cambias de idioma. La copia de seguridad se puede guardar o enviar a otro teléfono.</p></section>'+
@@ -76,9 +78,9 @@ function setup(){
  document.getElementById('themes').addEventListener('toggle',e=>filtersOpen=e.target.open);
  available();updateNote();
 }
-function available(){const e=document.getElementById('available');if(!e)return;const n=candidates(cfg).length;e.textContent=n.toLocaleString('es-ES');document.getElementById('start').disabled=!n||!cfg.langs.length;document.getElementById('catCount').textContent=cfg.categories.length+'/'+CATS.length;document.getElementById('storageWarning').classList.toggle('hidden',storageOK)}
+function available(){const e=document.getElementById('available');if(!e)return;const names=realPlayers(cfg),num=names.length,dups=new Set(names.map(norm)).size!==num;const cap=maxImp(num),imp=document.getElementById('imp');cfg.impostors=Math.min(cfg.impostors,cap);if(imp&&imp.options.length!==cap)imp.innerHTML=Array.from({length:cap},(_,i)=>'<option value="'+(i+1)+'">'+(i+1)+'</option>').join('');if(imp)imp.value=String(cfg.impostors);const pc=document.getElementById('playerCount');if(pc){pc.textContent=num+' de '+cfg.players.length+' jugadores con nombre'+(num<3?' · Escribe al menos '+(3-num)+' más para jugar.':dups?' · Cada nombre debe ser diferente.':' · Listos para jugar.');pc.className='banner '+(num<3||dups?'warning':'safe')}const n=candidates(cfg).length;e.textContent=n.toLocaleString('es-ES');document.getElementById('start').disabled=!n||!cfg.langs.length||num<3||dups;document.getElementById('catCount').textContent=cfg.categories.length+'/'+CATS.length;document.getElementById('storageWarning').classList.toggle('hidden',storageOK)}
 function saveNames(){const inputs=[...document.querySelectorAll('[data-name]')];if(inputs.length)cfg.players=inputs.map(x=>x.value.trim());}
-function validNames(){saveNames();if(cfg.players.some(x=>!x)){setNote('Escribe un nombre para cada persona.');return false}if(new Set(cfg.players.map(norm)).size!==cfg.players.length){setNote('Cada jugador debe tener un nombre diferente.');return false}return true}
+function validNames(requireMinimum=true){saveNames();const names=realPlayers(cfg);if(requireMinimum&&names.length<3){setNote('Escribe al menos tres nombres reales para empezar.');return false}if(new Set(names.map(norm)).size!==names.length){setNote('Cada jugador debe tener un nombre diferente.');return false}return true}
 function focusTop(){window.scrollTo(0,0)}
 function shell(title,body,progress=0,info=''){
  root.innerHTML='<div class="game"><div class="statusline"><span>'+escape(title)+'</span><span>'+escape(info)+'</span></div><div class="progress"><span style="width:'+Math.max(0,Math.min(100,progress))+'%"></span></div><section class="panel">'+body+'</section><div class="row" style="margin-top:15px">'+btn('Abandonar ronda','abort','ghost subtle')+'</div></div>';focusTop()
@@ -109,7 +111,7 @@ function render(){
 function scoreHTML(names){return '<div class="results">'+names.map(n=>({n,points:cfg.scores[norm(n)]||0})).sort((a,b)=>b.points-a.points||a.n.localeCompare(b.n,'es')).map(x=>'<div class="stat"><span>'+escape(x.n)+'</span><b>'+x.points+'</b></div>').join('')+'</div>'}
 function begin(){
  if(!validNames())return;
- cfg.impostors=Math.min(maxImp(cfg.players.length),cfg.impostors);const newRound=createRound(cfg);
+ cfg.impostors=Math.min(maxImp(realPlayers(cfg).length),cfg.impostors);const newRound=createRound(cfg);
  if(!newRound){setup();setNote('No quedan palabras con estos filtros. Amplía categorías, idiomas o dificultad. No se repiten automáticamente.');return}
  round=newRound;cfg.used.push(round.word[0]);cfg.usedTerms=unique(cfg.usedTerms.concat(norm(round.word[IDX[round.lang]])));
  cfg.rounds++;persist();stage='pass';note='';render()
@@ -120,8 +122,8 @@ function finish(){
  persist();stage='result';render()
 }
 function confirmAction(title,text,callback){document.querySelector('#dlgTitle').textContent=title;document.querySelector('#dlgText').textContent=text;document.querySelector('#dlgYes').onclick=()=>{dlg.close();callback()};document.querySelector('#dlgNo').onclick=()=>dlg.close();dlg.showModal()}
-function download(){if(!validNames())return;persist();const a=document.createElement('a'),blob=new Blob([JSON.stringify(cfg,null,2)],{type:'application/json'});a.href=URL.createObjectURL(blob);a.download='impostor-copia-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);setNote('Copia de seguridad preparada. Puedes guardarla o compartirla desde los archivos del teléfono.','safe')}
-root.addEventListener('input',e=>{if(e.target.matches('[data-name]')){saveNames();if(cfg.players.every(Boolean)&&new Set(cfg.players.map(norm)).size===cfg.players.length)persist();available()}});
+function download(){if(!validNames(false))return;persist();const a=document.createElement('a'),blob=new Blob([JSON.stringify(cfg,null,2)],{type:'application/json'});a.href=URL.createObjectURL(blob);a.download='impostor-copia-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);setNote('Copia de seguridad preparada. Puedes guardarla o compartirla desde los archivos del teléfono.','safe')}
+root.addEventListener('input',e=>{if(e.target.matches('[data-name]')){saveNames();available();persist()}});
 root.addEventListener('change',e=>{
  const el=e.target;if(el.dataset.type){const prop=el.dataset.type==='lang'?'langs':'categories';cfg[prop]=el.checked?unique([...cfg[prop],el.value]):cfg[prop].filter(x=>x!==el.value);
  if(prop==='langs'&&!cfg.langs.length){cfg.langs=[el.value];el.checked=true;setNote('Debe quedar al menos un idioma.');}
@@ -133,8 +135,8 @@ root.addEventListener('click',e=>{
  switch(a){
  case 'modeWords':break;
  case 'modeQuestions':setNote('La modalidad de preguntas se añadirá en una próxima versión.','safe');break;
- case 'add':saveNames();if(cfg.players.length<20){let j=cfg.players.length+1;while(cfg.players.some(x=>norm(x)===norm('Jugador '+j)))j++;cfg.players.push('Jugador '+j);persist();setup()}break;
- case 'remove':saveNames();if(cfg.players.length>3){cfg.players.splice(i,1);cfg.impostors=Math.min(cfg.impostors,maxImp(cfg.players.length));persist();setup()}break;
+ case 'add':saveNames();if(cfg.players.length<20){cfg.players.push('');persist();setup()}break;
+ case 'remove':saveNames();if(cfg.players.length>3){cfg.players.splice(i,1);cfg.impostors=Math.min(cfg.impostors,maxImp(realPlayers(cfg).length));persist();setup()}break;
  case 'allCats':cfg.categories=CATS.slice();persist();setup();break;
  case 'noCats':cfg.categories=[];persist();setup();break;
  case 'start':begin();break;
@@ -147,7 +149,7 @@ root.addEventListener('click',e=>{
  case 'voteConfirm':if(voteSelection.length!==round.impostors.length)return;round.votes.push({voter:round.voters[round.index],choices:voteSelection.slice()});voteSelection=[];round.index++;if(round.index===round.players.length)finish();else{stage='votePass';render()}break;
  case 'next':begin();break;
  case 'setup':note='';setup();focusTop();break;
- case 'scoreboard':root.innerHTML='<div class="game"><section class="panel"><h2>Marcador acumulado</h2>'+scoreHTML(cfg.players)+'<div class="actions">'+btn('Volver','setup','primary')+'</div></section></div>';focusTop();break;
+ case 'scoreboard':root.innerHTML='<div class="game"><section class="panel"><h2>Marcador acumulado</h2>'+scoreHTML(realPlayers(cfg))+'<div class="actions">'+btn('Volver','setup','primary')+'</div></section></div>';focusTop();break;
  case 'export':download();break;
  case 'import':document.getElementById('importFile').click();break;
  case 'resetHistory':confirmAction('¿Reiniciar historial?','Las palabras ya jugadas podrán volver a salir. Los nombres y puntos se conservan.',()=>{cfg.used=[];cfg.usedTerms=[];cfg.rounds=0;persist();setup();setNote('Historial reiniciado.','safe')});break;
