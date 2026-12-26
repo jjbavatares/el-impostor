@@ -6,7 +6,12 @@
 @media(min-width:650px){.hero{grid-template-columns:1fr 170px;padding:30px}.players{grid-template-columns:1fr 1fr}.chipgrid{grid-template-columns:repeat(3,1fr)}.panel{padding:24px}.game{max-width:520px;margin:auto}}
 @media(max-width:370px){main{padding:10px}.panel{padding:15px}.hero{grid-template-columns:1fr 80px}.grid,.chipgrid{grid-template-columns:1fr}.mode{min-height:65px}.row{gap:7px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+
+.question-text{font-size:clamp(1.35rem,5.7vw,2rem);line-height:1.28;margin:14px 0 18px;color:#a7efff;overflow-wrap:anywhere}.question-text.alternate{color:#ffb6b9}
+#answer{display:block;width:100%;margin:12px 0;min-height:84px;padding:14px;font:inherit;font-size:16px;line-height:1.45;color:var(--light);background:#10182f;border:1px solid #53609a;border-radius:12px;resize:vertical;box-sizing:border-box}
+#answer:focus{outline:2px solid #a7a5ed;outline-offset:2px}
+.answer-card{border:1px solid var(--edge);background:#111b34;border-radius:12px;padding:12px;overflow-wrap:anywhere}.answer-card b{color:#b8adff}.answer-card p{margin:5px 0 0;white-space:pre-wrap}
 </style></head>
 <body><main id="root"></main><input id="importFile" type="file" accept=".json,application/json"><dialog id="dialog"><h2 id="dlgTitle"></h2><p id="dlgText"></p><input id="groupName" type="text" maxlength="40" aria-label="Nombre del grupo" placeholder="Ej. Familia o amigos" style="margin-top:12px" hidden><p id="groupError" class="banner warning" style="margin-top:10px" aria-live="polite" hidden></p><div class="actions"><button id="dlgYes" class="danger">Confirmar</button><button id="dlgNo">Cancelar</button></div></dialog>
-<script src="words.js"></script><script src="hints.js?v=3"></script><script src="game-v4.js?v=4"></script>
+<script src="words.js"></script><script src="hints.js?v=3"></script><script src="questions-v5.js?v=5"></script><script src="game-v5.js?v=5"></script>
 </body></html>
