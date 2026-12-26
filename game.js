@@ -1,0 +1,161 @@
+'use strict';
+const KEY='jjb-impostor-v1';
+const CATS=[...new Set(WORDS.map(w=>w[1]))].sort((a,b)=>a.localeCompare(b,'es'));
+const CAT_LABEL={'Cultura y comunicacion':'Cultura y comunicación','Ciencia y tecnologia':'Ciencia y tecnología','Numeros y medidas':'Números y medidas','Sociedad y economia':'Sociedad y economía'};
+const LANG={es:'Castellano',ca:'Català',en:'English'},IDX={es:4,ca:5,en:6};
+const root=document.querySelector('#root'),dlg=document.querySelector('#dialog');
+const WORD_BY_ID=new Map(WORDS.map(x=>[x[0],x]));
+const norm=s=>String(s).normalize('NFD').replace(/\p{M}/gu,'').trim().toLocaleLowerCase();
+const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const unique=arr=>[...new Set(arr)];
+const defaults=()=>({version:1,players:['Jugador 1','Jugador 2','Jugador 3','Jugador 4'],impostors:1,langs:['es'],categories:CATS.slice(),difficulty:'all',audience:'family',scoring:true,used:[],usedTerms:[],scores:Object.create(null),rounds:0});
+let storageOK=true,round=null,stage='setup',voteSelection=[],note='',noteKind='',filtersOpen=false;
+function maxImp(n){return Math.max(1,Math.floor((n-1)/2))}
+function validate(raw){
+ if(!raw||raw.version!==1||!Array.isArray(raw.players)||raw.players.length<3||raw.players.length>20)throw Error('Archivo de partida no válido.');
+ const d=defaults();d.players=raw.players.map(x=>{if(typeof x!=='string'||!x.trim()||x.length>40)throw Error('Nombres no válidos.');return x.trim()});
+ if(new Set(d.players.map(norm)).size!==d.players.length)throw Error('Hay nombres repetidos.');
+ d.impostors=Math.min(maxImp(d.players.length),Math.max(1,Math.floor(Number(raw.impostors)||1)));
+ d.langs=unique(Array.isArray(raw.langs)?raw.langs.filter(x=>Object.hasOwn(LANG,x)):[]); if(!d.langs.length)d.langs=['es'];
+ d.categories=unique(Array.isArray(raw.categories)?raw.categories.filter(x=>CATS.includes(x)):CATS.slice());
+ d.difficulty=['all','1','2','3'].includes(raw.difficulty)?raw.difficulty:'all';
+ d.audience=raw.audience==='adult'?'adult':'family';d.scoring=raw.scoring!==false;
+ d.used=unique(Array.isArray(raw.used)?raw.used.filter(x=>typeof x==='string'&&WORD_BY_ID.has(x)):[]);
+ d.usedTerms=unique(Array.isArray(raw.usedTerms)?raw.usedTerms.filter(x=>typeof x==='string'&&x.length<=40).map(norm):[]).slice(0,20000);
+
+ d.usedTerms=unique(d.usedTerms);
+ d.rounds=Math.max(0,Math.min(100000,Math.floor(Number(raw.rounds)||0)));
+ d.scores=Object.create(null);if(raw.scores&&typeof raw.scores==='object')for(const [k,v] of Object.entries(raw.scores)){if(typeof k==='string'&&k.length<=80&&Number.isFinite(v)&&v>=0&&v<=300000)d.scores[k]=Math.floor(v)}
+ return d
+}
+function load(){try{const raw=localStorage.getItem(KEY);return raw?validate(JSON.parse(raw)):defaults()}catch(e){storageOK=false;return defaults()}}
+let cfg=load();
+function persist(){if(cfg.players.some(x=>!x.trim())||new Set(cfg.players.map(norm)).size!==cfg.players.length)return false;try{localStorage.setItem(KEY,JSON.stringify(cfg));storageOK=true;return true}catch(e){storageOK=false;return false}}
+function rand(n){if(n<1)throw Error('No hay elementos.');return Math.floor(Math.random()*n)}
+function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=rand(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
+function candidates(c,includeUsed=false){
+ const ids=new Set(c.used),terms=new Set(c.usedTerms),cs=new Set(c.categories);
+ return WORDS.filter(w=>cs.has(w[1])&&(c.audience==='adult'||w[3]===0)&&(c.difficulty==='all'||w[2]===Number(c.difficulty))&&(includeUsed||(!ids.has(w[0])&&c.langs.some(l=>!terms.has(norm(w[IDX[l]]))))))
+}
+function eligibleLanguage(w,c){return c.langs.filter(l=>!c.usedTerms.includes(norm(w[IDX[l]])))}
+function createRound(c){
+ const pool=candidates(c); if(!pool.length)return null;
+ const w=pool[rand(pool.length)],langs=eligibleLanguage(w,c),lang=langs[rand(langs.length)],order=shuffle(c.players.map((_,i)=>i));
+ return {word:w,lang,impostors:shuffle(order).slice(0,c.impostors),reveal:order,clues:shuffle(order),voters:shuffle(order),index:0,votes:[],scoring:c.scoring,players:c.players.slice(),done:false};
+}
+function tally(r){
+ const counts=r.players.map(()=>0);
+ for(const v of r.votes)for(const i of v.choices)counts[i]++;
+ const ranking=counts.map((n,i)=>({i,n})).sort((a,b)=>b.n-a.n||a.i-b.i);const k=r.impostors.length;
+ const tie=ranking[k-1].n===ranking[k].n;
+ const accused=tie?[]:ranking.slice(0,k).map(a=>a.i);
+ const won=!tie&&accused.every(i=>r.impostors.includes(i));
+ return {counts,ranking,tie,accused,won}
+}
+function scoreRound(r,t){const inc=r.players.map(()=>0);if(!r.scoring)return inc;
+ for(const v of r.votes)if(!r.impostors.includes(v.voter)&&v.choices.length===r.impostors.length&&v.choices.every(i=>r.impostors.includes(i)))inc[v.voter]=1;
+ if(!t.won)for(const i of r.impostors)inc[i]=2;return inc
+}
+function brand(){return '<a class="brand" href="https://jjbavatares.com/" target="_blank" rel="noopener noreferrer"><img class="logo" src="logo-jjb.png" alt="Logo JJB Avatares"><span>JJB Avatares con IA</span></a>'}
+const detective='<svg class="icon" viewBox="0 0 160 160" aria-hidden="true"><defs><linearGradient id="hood" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#8176de"/><stop offset="1" stop-color="#222b5a"/></linearGradient></defs><circle cx="80" cy="80" r="72" fill="#222a4b" stroke="#7180ca" stroke-width="2"/><path d="M22 135Q25 102 48 94L38 64Q38 27 80 20Q122 27 122 64L112 94Q135 102 138 135" fill="url(#hood)" stroke="#b6a8ff" stroke-width="3"/><path d="M48 61Q80 41 112 61L102 88Q80 103 58 88Z" fill="#10182d"/><path d="M58 70Q66 67 74 71M86 71Q94 67 102 70" fill="none" stroke="#9fe7fb" stroke-width="4" stroke-linecap="round"/><path d="M80 105V133" stroke="#a2a3ef" stroke-width="2"/><circle cx="115" cy="116" r="20" fill="#252946" stroke="#f0c77c" stroke-width="4"/><path d="M129 130L144 145" stroke="#f0c77c" stroke-width="6" stroke-linecap="round"/></svg>';
+function btn(label,action,cl='',attrs=''){return '<button type="button" class="'+cl+'" data-act="'+action+'" '+attrs+'>'+label+'</button>'}
+function setNote(t,kind='warning'){note=t;noteKind=kind;updateNote()}
+function updateNote(){const e=document.getElementById('message');if(e){e.textContent=note;e.className=note?'banner fixed-msg '+noteKind:'hidden'}}
+function playerHTML(){return cfg.players.map((n,i)=>'<div class="player"><span class="num">'+(i+1)+'</span><input type="text" aria-label="Nombre del jugador '+(i+1)+'" maxlength="40" data-name="'+i+'" value="'+escape(n)+'" autocomplete="off"><button type="button" class="subtle danger" aria-label="Quitar jugador '+(i+1)+'" data-act="remove" data-i="'+i+'" '+(cfg.players.length<=3?'disabled':'')+'>×</button></div>').join('')}
+function chip(name,label,arr,type){const active=arr.includes(name);return '<label class="chip '+(active?'active':'')+'"><input type="checkbox" data-type="'+type+'" value="'+escape(name)+'" '+(active?'checked':'')+'><span>'+escape(label)+'</span></label>'}
+function setup(){
+ stage='setup';round=null;voteSelection=[];
+ root.innerHTML='<header class="panel hero"><div><div class="eyebrow">Juego de misterio en familia</div><h1>EL<br>IMPOSTOR</h1><p>Una palabra secreta. Alguien no la conoce. ¿Quién está fingiendo?</p></div>'+detective+'</header>'+brand()+
+ '<section class="panel"><h2>Modalidad</h2><div class="grid">'+btn('🕵️ Palabras<small>Jugar ahora</small>','modeWords','mode selected','aria-pressed="true"')+btn('💬 Preguntas<small>Próximamente</small>','modeQuestions','mode disabled','aria-disabled="true"')+'</div><p class="muted" style="margin-top:10px">Un solo móvil · De 3 a 20 jugadores · Sin conexión a servidores de juego.</p></section>'+
+ '<section class="panel"><h2>¿Quién juega?</h2><div id="players" class="players">'+playerHTML()+'</div><div class="row" style="margin-top:12px">'+btn('+ Añadir jugador','add','secondary','id="addPlayer" '+(cfg.players.length>=20?'disabled':''))+'</div><p class="muted" style="margin-top:10px">Los nombres se guardan automáticamente en este navegador.</p>'+
+ '<div class="field" style="margin-top:15px"><label for="imp">Número de impostores</label><select id="imp" data-setting="impostors">'+Array.from({length:maxImp(cfg.players.length)},(_,i)=>'<option value="'+(i+1)+'" '+(cfg.impostors===i+1?'selected':'')+'>'+(i+1)+'</option>').join('')+'</select><span class="muted small">Siempre habrá más jugadores normales que impostores.</span></div></section>'+
+ '<section class="panel"><h2>Configura tu partida</h2><div class="stack"><div class="field"><label>Idioma de la palabra</label><div class="chipgrid" style="margin-top:0">'+Object.keys(LANG).map(l=>chip(l,LANG[l],cfg.langs,'lang')).join('')+'</div><span class="muted small">Si eliges varios, cada ronda se sortea un idioma disponible.</span></div><div class="grid"><div class="field"><label for="difficulty">Dificultad</label><select id="difficulty" data-setting="difficulty">'+[['all','Mezclada'],['1','Fácil'],['2','Media'],['3','Difícil']].map(([v,l])=>'<option value="'+v+'" '+(cfg.difficulty===v?'selected':'')+'>'+l+'</option>').join('')+'</select></div><div class="field"><label for="audience">Público</label><select id="audience" data-setting="audience"><option value="family" '+(cfg.audience==='family'?'selected':'')+'>Familiar (filtro automático)</option><option value="adult" '+(cfg.audience==='adult'?'selected':'')+'>Adultos (ampliado)</option></select></div></div><details id="themes" '+(filtersOpen?'open':'')+'><summary>Temáticas <span id="catCount" class="pill">'+cfg.categories.length+'/'+CATS.length+'</span></summary><div class="row" style="margin-top:12px">'+btn('Todas','allCats','subtle')+btn('Ninguna','noCats','subtle')+'</div><div class="chipgrid">'+CATS.map(c=>chip(c,CAT_LABEL[c]||c,cfg.categories,'cat')).join('')+'</div></details><label class="control"><input type="checkbox" id="scoring" data-setting="scoring" '+(cfg.scoring?'checked':'')+'> Activar marcador acumulado</label><div class="stat"><span>Palabras disponibles<br><span class="muted small">Con los filtros y sin repetir</span></span><b id="available">—</b></div><div class="stat"><span>Conceptos distintos en el banco</span><b>'+WORDS.length.toLocaleString('es-ES')+'</b></div><p id="storageWarning" class="banner warning '+(storageOK?'hidden':'')+'">El navegador no permite guardar datos. Exporta una copia al terminar para conservar el historial.</p></div><div id="message" class="hidden"></div><div class="actions">'+btn('Empezar ronda','start','primary','id="start"')+'</div></section>'+
+ '<section class="panel"><h2>Cómo se juega</h2><div class="stack"><p>1. Pasad el móvil. Cada persona descubre su papel en secreto y lo oculta antes de pasarlo.</p><p>2. Por turnos, dad una pista relacionada con la palabra sin decirla. El impostor deberá improvisar.</p><p>3. Debatid y votad en secreto. Si los más votados son exactamente los impostores, gana el grupo. Si hay empate en el corte, ganan los impostores.</p><p class="muted">Marcador: +1 por acertar todos los impostores al votar; +2 para cada impostor si gana su equipo.</p></div></section>'+
+ '<section class="panel"><h2>Guardado local</h2><div class="stat"><span>Rondas comenzadas</span><b>'+cfg.used.length+'</b></div><div class="actions">'+btn('Ver marcador','scoreboard')+btn('Exportar copia de seguridad','export')+btn('Importar copia de seguridad','import')+btn('Reiniciar historial de palabras','resetHistory','ghost danger')+btn('Reiniciar puntuaciones','resetScores','ghost danger')+'</div><p class="muted small" style="margin-top:10px">El historial impide repetir palabras mostradas o conceptos ya jugados, incluso si cambias de idioma. La copia de seguridad se puede guardar o enviar a otro teléfono.</p></section>'+
+ '<footer><details><summary>Créditos del banco</summary><p>Banco multilingüe adaptado de Princeton WordNet 3.0, Open Multilingual WordNet y Multilingual Central Repository 3.0 (CC BY 3.0). Frecuencias orientativas: FrequencyWords, Hermit Dave / OpenSubtitles 2018 (CC BY-SA 4.0). Selección, clasificación y niveles adaptados para este juego. <a href="CREDITOS.txt" target="_blank" rel="noopener">Atribuciones y licencias</a></p></details><p style="margin-top:12px">El impostor · JJB Avatares con IA</p></footer>';
+ document.getElementById('themes').addEventListener('toggle',e=>filtersOpen=e.target.open);
+ available();updateNote();
+}
+function available(){const e=document.getElementById('available');if(!e)return;const n=candidates(cfg).length;e.textContent=n.toLocaleString('es-ES');document.getElementById('start').disabled=!n||!cfg.langs.length;document.getElementById('catCount').textContent=cfg.categories.length+'/'+CATS.length;document.getElementById('storageWarning').classList.toggle('hidden',storageOK)}
+function saveNames(){const inputs=[...document.querySelectorAll('[data-name]')];if(inputs.length)cfg.players=inputs.map(x=>x.value.trim());}
+function validNames(){saveNames();if(cfg.players.some(x=>!x)){setNote('Escribe un nombre para cada persona.');return false}if(new Set(cfg.players.map(norm)).size!==cfg.players.length){setNote('Cada jugador debe tener un nombre diferente.');return false}return true}
+function focusTop(){window.scrollTo(0,0)}
+function shell(title,body,progress=0,info=''){
+ root.innerHTML='<div class="game"><div class="statusline"><span>'+escape(title)+'</span><span>'+escape(info)+'</span></div><div class="progress"><span style="width:'+Math.max(0,Math.min(100,progress))+'%"></span></div><section class="panel">'+body+'</section><div class="row" style="margin-top:15px">'+btn('Abandonar ronda','abort','ghost subtle')+'</div></div>';focusTop()
+}
+function render(){
+ if(stage==='setup'){setup();return}
+ if(!round){setup();return}
+ const r=round,n=r.players.length;
+ if(stage==='pass'||stage==='secret'){
+  const i=r.reveal[r.index],name=escape(r.players[i]),isImp=r.impostors.includes(i),seen=stage==='secret';
+  const content=seen?(isImp?'<div class="safeicon">🕵️</div><div class="eyebrow">Tu papel secreto</div><div class="secret red">IMPOSTOR</div><p>No conoces la palabra. Escucha las pistas y finge que sí.</p>':'<div class="safeicon">🔑</div><div class="eyebrow">Tu palabra secreta · '+LANG[r.lang]+'</div><div class="secret">'+escape(r.word[IDX[r.lang]])+'</div><p>Memorízala. No la digas ni la enseñes.</p>'):'<div class="safeicon">🔒</div><div class="eyebrow">Ahora juega</div><div class="name">'+name+'</div><p>Asegúrate de que nadie más mira la pantalla.</p>';
+  shell('Reparto secreto',content+'<div class="actions">'+(seen?btn('Ocultar y '+(r.index===n-1?'empezar las pistas':'pasar móvil'),'hide','primary'):btn('Ver mi papel','reveal','primary'))+'</div>',(r.index+Number(seen))/n*100,'Jugador '+(r.index+1)+' de '+n);return
+ }
+ if(stage==='clues'){
+  shell('Pistas y debate','<div class="safeicon">💬</div><div class="eyebrow">Primera vuelta</div><h2>Empieza '+escape(r.players[r.clues[0]])+'</h2><p>Seguid este orden. Dad una pista por persona, sin decir la palabra.</p><div class="results">'+r.clues.map((i,k)=>'<div class="stat"><span><span class="pill">'+(k+1)+'</span> '+escape(r.players[i])+'</span></div>').join('')+'</div><p class="muted">Podéis dar otra vuelta de pistas si necesitáis más tiempo.</p><div class="actions">'+btn('Ya hemos debatido · Votar','voteStart','primary')+'</div>',100,'Palabra oculta');return
+ }
+ if(stage==='votePass'||stage==='vote'){
+  const i=r.voters[r.index],who=escape(r.players[i]),k=r.impostors.length;
+  const body=stage==='votePass'?'<div class="safeicon">🗳️</div><div class="eyebrow">Voto secreto</div><div class="name">'+who+'</div><p>Solo tú puedes ver tu voto.</p><div class="actions">'+btn('Votar','showVote','primary')+'</div>':'<div class="eyebrow">Vota '+who+'</div><h2>¿Quién'+(k>1?'es son':' es')+' '+(k>1?'los impostores':'el impostor')+'?</h2><p>Elige '+k+' '+(k===1?'persona':'personas')+'. No puedes votarte.</p><div class="vote-list">'+r.players.map((name,j)=>i===j?'':btn('<span>'+escape(name)+'</span><span>'+(voteSelection.includes(j)?'✓':'○')+'</span>','votePick','vote '+(voteSelection.includes(j)?'on':''),'data-i="'+j+'" aria-pressed="'+voteSelection.includes(j)+'"')).join('')+'</div><div class="actions">'+btn('Confirmar voto','voteConfirm','primary','id="confirmVote" '+(voteSelection.length===k?'':'disabled'))+'</div>';
+  shell('Votación',body,(r.index+(stage==='vote'?0.45:0))/n*100,'Voto '+(r.index+1)+' de '+n);return
+ }
+ if(stage==='result'){
+  const t=r.result,inc=r.inc;
+  shell('Resultado','<div class="safeicon">'+(t.won?'🎉':'🕵️')+'</div><div class="result-title '+(t.won?'win':'lose')+'">'+(t.won?'¡El grupo gana!':'¡Ganan los impostores!')+'</div><p>'+ (t.tie?'Hubo empate en la última posición de la votación.':t.won?'Habéis descubierto a todos los impostores.':'No se descubrió a todos los impostores.')+'</p><div class="eyebrow" style="margin-top:20px">La palabra era</div><div class="secret">'+escape(r.word[IDX[r.lang]])+'</div><p>Impostor'+(r.impostors.length>1?'es':'')+': <strong>'+r.impostors.map(i=>escape(r.players[i])).join(', ')+'</strong></p><div class="results">'+t.ranking.map(x=>'<div class="stat"><span>'+escape(r.players[x.i])+(r.impostors.includes(x.i)?' 🕵️':'')+'</span><span>'+x.n+' voto'+(x.n!==1?'s':'')+(r.scoring?' · +'+inc[x.i]+' pts':'')+'</span></div>').join('')+'</div>'+(r.scoring?'<h3>Marcador acumulado</h3>'+scoreHTML(r.players):'')+'<div class="actions">'+btn('Siguiente ronda','next','primary')+btn('Cambiar configuración','setup')+'</div>',100,'Ronda finalizada');document.querySelector('[data-act=abort]').classList.add('hidden');return
+ }
+ if(stage==='scores'){setup()}
+}
+function scoreHTML(names){return '<div class="results">'+names.map(n=>({n,points:cfg.scores[norm(n)]||0})).sort((a,b)=>b.points-a.points||a.n.localeCompare(b.n,'es')).map(x=>'<div class="stat"><span>'+escape(x.n)+'</span><b>'+x.points+'</b></div>').join('')+'</div>'}
+function begin(){
+ if(!validNames())return;
+ cfg.impostors=Math.min(maxImp(cfg.players.length),cfg.impostors);const newRound=createRound(cfg);
+ if(!newRound){setup();setNote('No quedan palabras con estos filtros. Amplía categorías, idiomas o dificultad. No se repiten automáticamente.');return}
+ round=newRound;cfg.used.push(round.word[0]);cfg.usedTerms=unique(cfg.usedTerms.concat(norm(round.word[IDX[round.lang]])));
+ cfg.rounds++;persist();stage='pass';note='';render()
+}
+function finish(){
+ if(round.done)return;round.done=true;round.result=tally(round);round.inc=scoreRound(round,round.result);
+ if(round.scoring)for(let i=0;i<round.players.length;i++){const k=norm(round.players[i]);if(!Object.hasOwn(cfg.scores,k))Object.defineProperty(cfg.scores,k,{value:0,writable:true,enumerable:true,configurable:true});cfg.scores[k]+=round.inc[i]}
+ persist();stage='result';render()
+}
+function confirmAction(title,text,callback){document.querySelector('#dlgTitle').textContent=title;document.querySelector('#dlgText').textContent=text;document.querySelector('#dlgYes').onclick=()=>{dlg.close();callback()};document.querySelector('#dlgNo').onclick=()=>dlg.close();dlg.showModal()}
+function download(){if(!validNames())return;persist();const a=document.createElement('a'),blob=new Blob([JSON.stringify(cfg,null,2)],{type:'application/json'});a.href=URL.createObjectURL(blob);a.download='impostor-copia-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);setNote('Copia de seguridad preparada. Puedes guardarla o compartirla desde los archivos del teléfono.','safe')}
+root.addEventListener('input',e=>{if(e.target.matches('[data-name]')){saveNames();if(cfg.players.every(Boolean)&&new Set(cfg.players.map(norm)).size===cfg.players.length)persist();available()}});
+root.addEventListener('change',e=>{
+ const el=e.target;if(el.dataset.type){const prop=el.dataset.type==='lang'?'langs':'categories';cfg[prop]=el.checked?unique([...cfg[prop],el.value]):cfg[prop].filter(x=>x!==el.value);
+ if(prop==='langs'&&!cfg.langs.length){cfg.langs=[el.value];el.checked=true;setNote('Debe quedar al menos un idioma.');}
+ el.closest('.chip').classList.toggle('active',el.checked);persist();available();return}
+ if(el.dataset.setting){const p=el.dataset.setting;cfg[p]=el.type==='checkbox'?el.checked:p==='impostors'?Number(el.value):el.value;persist();available()}
+});
+root.addEventListener('click',e=>{
+ const b=e.target.closest('button[data-act]');if(!b||b.disabled)return;const a=b.dataset.act,i=Number(b.dataset.i);
+ switch(a){
+ case 'modeWords':break;
+ case 'modeQuestions':setNote('La modalidad de preguntas se añadirá en una próxima versión.','safe');break;
+ case 'add':saveNames();if(cfg.players.length<20){let j=cfg.players.length+1;while(cfg.players.some(x=>norm(x)===norm('Jugador '+j)))j++;cfg.players.push('Jugador '+j);persist();setup()}break;
+ case 'remove':saveNames();if(cfg.players.length>3){cfg.players.splice(i,1);cfg.impostors=Math.min(cfg.impostors,maxImp(cfg.players.length));persist();setup()}break;
+ case 'allCats':cfg.categories=CATS.slice();persist();setup();break;
+ case 'noCats':cfg.categories=[];persist();setup();break;
+ case 'start':begin();break;
+ case 'reveal':stage='secret';render();break;
+ case 'hide':round.index++;if(round.index>=round.players.length){round.index=0;stage='clues'}else stage='pass';render();break;
+ case 'abort':confirmAction('¿Abandonar ronda?','Se perderá esta ronda, pero la palabra seguirá marcada como usada.',()=>{note='';setup();focusTop()});break;
+ case 'voteStart':round.index=0;stage='votePass';render();break;
+ case 'showVote':voteSelection=[];stage='vote';render();break;
+ case 'votePick':if(i!==round.voters[round.index]){if(voteSelection.includes(i))voteSelection=voteSelection.filter(x=>x!==i);else if(voteSelection.length<round.impostors.length)voteSelection.push(i);else return;const btns=[...root.querySelectorAll('[data-act=votePick]')];for(const x of btns){const on=voteSelection.includes(Number(x.dataset.i));x.classList.toggle('on',on);x.setAttribute('aria-pressed',String(on));x.lastElementChild.textContent=on?'✓':'○'}document.getElementById('confirmVote').disabled=voteSelection.length!==round.impostors.length}break;
+ case 'voteConfirm':if(voteSelection.length!==round.impostors.length)return;round.votes.push({voter:round.voters[round.index],choices:voteSelection.slice()});voteSelection=[];round.index++;if(round.index===round.players.length)finish();else{stage='votePass';render()}break;
+ case 'next':begin();break;
+ case 'setup':note='';setup();focusTop();break;
+ case 'scoreboard':root.innerHTML='<div class="game"><section class="panel"><h2>Marcador acumulado</h2>'+scoreHTML(cfg.players)+'<div class="actions">'+btn('Volver','setup','primary')+'</div></section></div>';focusTop();break;
+ case 'export':download();break;
+ case 'import':document.getElementById('importFile').click();break;
+ case 'resetHistory':confirmAction('¿Reiniciar historial?','Las palabras ya jugadas podrán volver a salir. Los nombres y puntos se conservan.',()=>{cfg.used=[];cfg.usedTerms=[];cfg.rounds=0;persist();setup();setNote('Historial reiniciado.','safe')});break;
+ case 'resetScores':confirmAction('¿Reiniciar puntos?','Se pondrán a cero las puntuaciones. El historial y los nombres se conservan.',()=>{cfg.scores=Object.create(null);persist();setup();setNote('Puntuaciones reiniciadas.','safe')});break;
+ }
+});
+document.getElementById('importFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{if(f.size>2e6)throw Error('Archivo demasiado grande.');const imported=validate(JSON.parse(await f.text()));
+ confirmAction('¿Importar copia?','Se recuperarán los nombres y los ajustes de la copia. Se unirán ambos historiales para seguir evitando repeticiones.',()=>{imported.used=unique(cfg.used.concat(imported.used));imported.usedTerms=unique(cfg.usedTerms.concat(imported.usedTerms));imported.rounds=Math.max(cfg.rounds,imported.rounds);cfg=imported;persist();setup();setNote('Copia recuperada. Historial combinado.','safe')})
+ }catch(err){setNote('No se pudo importar: '+err.message)}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stage==='secret'){stage='pass';render()}else if(document.hidden&&stage==='vote'){stage='votePass';voteSelection=[];render()}});
+setup();

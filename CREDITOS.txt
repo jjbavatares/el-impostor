@@ -1,0 +1,62 @@
+EL IMPOSTOR - Banco léxico y atribuciones.
+Autor de la selección y aplicación: JJB Avatares con IA (desarrollo asistido por ChatGPT).
+Banco: 5.000 conceptos seleccionados y adaptados con etiquetas en castellano, catalán e inglés. Clasificación temática basada en categorías lexicográficas de WordNet; dificultad estimada por frecuencias, no validación manual de cada traducción. Filtro familiar automático.
+Fuentes:
+Princeton WordNet 3.0, Copyright 2006 Princeton University, https://wordnet.princeton.edu/
+Open Multilingual WordNet, Francis Bond and Ryan Foster (2013), Linking and extending an open multilingual wordnet, https://github.com/omwn/omw-data
+Multilingual Central Repository 3.0: Aitor Gonzalez-Agirre, Egoitz Laparra, German Rigau (2012), Multilingual Central Repository version 3.0: upgrading a very large lexical knowledge base, https://aclanthology.org/L12-1128/ ; https://adimen.ehu.eus/web/MCR/ . Datos españoles y catalanes CC BY 3.0 https://creativecommons.org/licenses/by/3.0/
+FrequencyWords / Hermit Dave (OpenSubtitles 2018), https://github.com/hermitdave/FrequencyWords , CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/ . Solo se utilizan frecuencias para priorizar y estimar dificultad; no se reproducen subtítulos.
+Se distribuye la adaptación del banco léxico bajo CC BY-SA 4.0 respetando la licencia de Princeton WordNet incluida más abajo. El código y el logo de JJB son independientes del banco.
+Logo original: https://jjbavatares.com/wp-content/uploads/2025/10/Icono-institucional-512x512-1-300x300.png
+
+WordNet Release 3.0
+
+This software and database is being provided to you, the LICENSEE, by  
+Princeton University under the following license.  By obtaining, using  
+and/or copying this software and database, you agree that you have  
+read, understood, and will comply with these terms and conditions.:  
+  
+Permission to use, copy, modify and distribute this software and  
+database and its documentation for any purpose and without fee or  
+royalty is hereby granted, provided that you agree to comply with  
+the following copyright notice and statements, including the disclaimer,  
+and that the same appear on ALL copies of the software, database and  
+documentation, including modifications that you make for internal  
+use or for distribution.  
+  
+WordNet 3.0 Copyright 2006 by Princeton University.  All rights reserved.  
+  
+THIS SOFTWARE AND DATABASE IS PROVIDED "AS IS" AND PRINCETON  
+UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR  
+IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, PRINCETON  
+UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES OF MERCHANT-  
+ABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT THE USE  
+OF THE LICENSED SOFTWARE, DATABASE OR DOCUMENTATION WILL NOT  
+INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR  
+OTHER RIGHTS.  
+  
+The name of Princeton University or Princeton may not be used in  
+advertising or publicity pertaining to distribution of the software  
+and/or database.  Title to copyright in this software, database and  
+any associated documentation shall at all times remain with  
+Princeton University and LICENSEE agrees to preserve same.  
+
+
+   		  ------------------------------------------
+    		  Multilingual Central Respository (MCR) 3.0
+    		  ------------------------------------------
+
+  The contents of this package are distributed under different open licenses. 
+If you want to redistribute this software, part of it, or derived works based 
+on it or on any of its parts, make sure you are doing so under the terms stated
+in the license applying to each of the involved modules.
+
+  The licenses applying to the modules contained in MCR are the following:
+
+ 1.- English WordNet synset and relation data, contained in folder engWN/ are 
+     distributed under the original WordNet license. You can find it at 
+     http://wordnet.princeton.edu/wordnet/license
+
+ 2.- All other data in this package are distributed under Attribution 3.0 Unported
+     (CC BY 3.0) license. You can find it at 
+     http://creativecommons.org/licenses/by/3.0/
